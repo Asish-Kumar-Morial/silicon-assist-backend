@@ -32,8 +32,7 @@ spring:
       client:
         registration:
           google:
-            client-id: ${GOOGLE_CLIENT_ID:605913080287-vcoehg3p5644gi5pkljen64a96s21ocr.apps.googleusercontent.com}
-            client-secret: ${GOOGLE_CLIENT_SECRET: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}
+
             scope:
               - email
               - profile
