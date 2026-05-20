@@ -1,0 +1,150 @@
+spring:
+  application:
+    name: rag-ollama
+
+  mvc:
+    async:
+      request-timeout: 30000
+
+  datasource:
+    url: jdbc:postgresql://localhost:5433/ragdb
+    username: postgres
+    password: Asish@2003
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        jdbc:
+          batch_size: 50
+
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 55MB
+
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:605913080287-vcoehg3p5644gi5pkljen64a96s21ocr.apps.googleusercontent.com}
+            client-secret: ${GOOGLE_CLIENT_SECRET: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}
+            scope:
+              - email
+              - profile
+              - openid
+
+  ai:
+    ollama:
+      base-url: http://localhost:11434
+
+      # ── Generation model ──────────────────────────────────────────────────
+      chat:
+        options:
+          model: mistral         # Change to mistral, gemma2, llama3, etc.
+          temperature: 0.05    # Low temp = factual, grounded answers
+          num-ctx: 1536       # Smaller prompt window keeps local generation faster
+          top-k: 5
+          top-p: 0.9
+          repeat-penalty: 1.1
+          num-predict: 80      # Keep generated answers concise after retrieval
+
+      # ── Embedding model ───────────────────────────────────────────────────
+      embedding:
+        options:
+          model: mxbai-embed-large   # Outputs 1024-dim vectors
+          num-ctx: 512
+
+    vectorstore:
+      pgvector:
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        # ✅ FIX 1: mxbai-embed-large outputs 1024 dims, NOT 768.
+        #    nomic-embed-text = 768 dims.
+        #    mxbai-embed-large = 1024 dims.
+        #    These must match exactly or PgVector throws a dimension error.
+        dimensions: 1024
+        initialize-schema: true
+        schema-name: public
+        table-name: vector_store
+
+server:
+  port: 8080
+
+# ── RAG tuning ────────────────────────────────────────────────────────────────
+rag:
+  similarity:
+    # ✅ FIX 3: 0.60 is too strict for local embedders with cosine distance.
+    # Local models have less precise embedding spaces than cloud models.
+    # 0.45 gives meaningful retrieval without flooding with noise.
+    threshold: 0.40
+    threshold.fallback: 0.25
+    top-k: 5           # Retrieve enough evidence while reducing rerank/generation work
+
+  chunk:
+    # ✅ FIX 2: The new PdfIngestionService uses rag.chunk.words and
+    # rag.chunk.overlap.words (word-count based), NOT size/overlap (char-count).
+    # Old keys (rag.chunk.size / rag.chunk.overlap) are now ignored.
+    words: 160          # Larger chunks preserve adjacent table/header context
+    overlap:
+      words: 25         # Overlap in words between consecutive chunks
+
+  rerank:
+    final-k: 2          # Smaller final context improves latency after exact-answer fast paths
+    mmr-lambda: 0.55
+
+  # ── Docling sidecar ──────────────────────────────────────────────────────────
+  docling:
+    enabled: true
+    url: http://localhost:5001
+
+    # Per-chunk timeout in seconds. After chunking, each call covers only
+    # page-chunk-size pages so 120 s is more than enough per chunk.
+    timeout-secs: 120
+
+    # Pages per Docling HTTP call. 15 pages keeps Docling peak RAM well below
+    # the 8 GB container limit even for dense academic tables.
+    page-chunk-size: 15
+
+    # Retry attempts per chunk on transient failure before marking it failed
+    # and falling back to Tabula for that page range only.
+    chunk-retries: 1
+
+# ── Actuator ──────────────────────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    org.springframework.ai: INFO
+    com.rag: DEBUG
+    com.zaxxer.hikari: WARN
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:aVeryLongSecureRandomSecretKeyThatIsAtLeast64CharactersLong123456}
+    issuer: ${JWT_ISSUER:auth_app.com}
+    access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:3600}
+    refresh-ttl-seconds: ${JWT_REFRESH_TTL_SECONDS:86400}
+    refresh-token-cookie-name: ${JWT_REFRESH_COOKIE_NAME:refreshToken}
+    cookie-secure: ${JWT_COOKIE_SECURE:false}
+    cookie-http-only: ${JWT_COOKIE_HTTP_ONLY:true}
+    cookie-same-site: ${JWT_COOKIE_SAME_SITE:lax}
+    cookie-domain: ${JWT_COOKIE_DOMAIN:}
+
+app:
+  admin:
+    name: ${ADMIN_NAME:Admin}
+    email: ${ADMIN_EMAIL:admin@rag.com}
+    password: ${ADMIN_PASSWORD:Admin@1234}

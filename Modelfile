@@ -1,0 +1,23 @@
+# ── Modelfile for a custom RAG-tuned llama3.2 ────────────────────────────────
+#
+# Build with:
+#   ollama create rag-llama -f Modelfile
+#
+# Then set OLLAMA_CHAT_MODEL=rag-llama in your environment.
+
+FROM llama3.2
+
+# System prompt baked into the model layer
+SYSTEM """
+You are a precise document Q&A assistant.
+You ONLY answer questions using information present in the provided context.
+If the context does not contain a clear answer, say: ANSWER_NOT_FOUND
+Never guess or use outside knowledge.
+"""
+
+# Conservative settings for grounded answers
+PARAMETER temperature 0.1
+PARAMETER top_k 40
+PARAMETER top_p 0.9
+PARAMETER repeat_penalty 1.1
+PARAMETER num_ctx 4096
